@@ -1,0 +1,17 @@
+{
+  "name": "石と氷のやぐら",
+  "blocks": [
+    { "id": "b1", "x": 36, "y": 0.5, "w": 1, "h": 1, "angle": 0, "material": "stone" },
+    { "id": "b2", "x": 36, "y": 1.5, "w": 1, "h": 1, "angle": 0, "material": "ice" },
+    { "id": "b3", "x": 36, "y": 2.5, "w": 1, "h": 1, "angle": 0, "material": "ice" },
+    { "id": "b4", "x": 46, "y": 0.5, "w": 1, "h": 1, "angle": 0, "material": "stone" },
+    { "id": "b5", "x": 46, "y": 1.5, "w": 1, "h": 1, "angle": 0, "material": "wood" },
+    { "id": "b6", "x": 46, "y": 2.5, "w": 1, "h": 1, "angle": 0, "material": "ice" },
+    { "id": "b7", "x": 41, "y": 0.25, "w": 3, "h": 0.5, "angle": 0, "material": "stone" }
+  ],
+  "targets": [
+    { "id": "t1", "x": 36, "y": 3.5, "r": 0.5 },
+    { "id": "t2", "x": 46, "y": 3.5, "r": 0.5 },
+    { "id": "t3", "x": 41, "y": 0.8, "r": 0.3 }
+  ]
+}
