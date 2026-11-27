@@ -2,7 +2,7 @@ import type { BodySnap, Material, PieceData, StageDef, Vec2 } from '../shared/ty
 import { SNAPSHOT_HZ } from '../shared/constants';
 import { SLING_ANCHOR } from '../physics/world';
 import type { SessionView } from '../game/view';
-import { WORLD_W, interpolate, makeTransform } from './transform';
+import { interpolate, makeTransform } from './transform';
 import type { Transform } from './transform';
 
 export { interpolate, makeTransform } from './transform';
@@ -59,9 +59,9 @@ export class Renderer {
 
     const g = tf.toScreen({ x: 0, y: 0 });
     ctx.fillStyle = '#7a5c3a';
-    ctx.fillRect(0, g.y - 1, cssW, 1);
+    ctx.fillRect(0, g.y, cssW, cssH - g.y);
     ctx.fillStyle = '#8bc34a';
-    ctx.fillRect(tf.offsetX, g.y - 4, WORLD_W * tf.scale, 4);
+    ctx.fillRect(0, g.y - 4, cssW, 4);
 
     const bodies = this.currentBodies(view, now);
     const byId = new Map(bodies.map((b) => [b[0], b] as const));

@@ -1,7 +1,6 @@
 import { removeBackground, rmbgNeedsDownload, segmentWithPoints, setModelProgress } from '../piece/segment';
-import { makePiece } from '../piece/makePiece';
-import { fitSize } from '../piece/imageIO';
-import { SPRITE_SIDE } from '../shared/constants';
+import { makePiece, makePieceDetailed } from '../piece/makePiece';
+import type { MadePiece } from '../piece/makePiece';
 import type { PieceData } from '../shared/types';
 import { button, el } from './ctx';
 import type { Unmount } from './ctx';
@@ -21,7 +20,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
   const H = src.height;
 
   let alpha: Uint8ClampedArray | null = null;
-  let preview: PieceData | null = null;
+  let preview: MadePiece | null = null;
   let busy = false;
   let pointMode = false;
   let include: 0 | 1 = 1;
@@ -61,10 +60,10 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     }
     const r = Math.max(6, Math.round(Math.max(W, H) / 70));
     if (preview) {
-      const scale = fitSize(W, H, SPRITE_SIDE).scale;
-      const s = preview.shape;
-      const cx = s.spriteCentroid.x / scale;
-      const cy = s.spriteCentroid.y / scale;
+      const { spriteScale: scale, crop } = preview;
+      const s = preview.piece.shape;
+      const cx = s.spriteCentroid.x / scale + crop.x0;
+      const cy = s.spriteCentroid.y / scale + crop.y0;
       const gx = cx + s.grip.x / s.metersPerPixel / scale;
       const gy = cy - s.grip.y / s.metersPerPixel / scale;
       vctx.lineWidth = Math.max(2, r / 3);
@@ -98,7 +97,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     preview = null;
     if (a) {
       try {
-        preview = makePiece(src, a, ctx.ownerId);
+        preview = makePieceDetailed(src, a, ctx.ownerId);
       } catch (e) {
         console.error(e);
         setMsg('形を作れませんでした。点で指定し直すか、切り抜かずに使ってください。', true);
@@ -109,7 +108,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
 
   const okBtn = button('OK', 'primary big', () => {
     if (busy) return;
-    if (preview) ctx.onDone(preview);
+    if (preview) ctx.onDone(preview.piece);
   });
   const pointBtn = button('点で指定し直す', 'ghost', () => {
     if (busy) return;

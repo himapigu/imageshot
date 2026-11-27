@@ -3,7 +3,7 @@ import { SLING_MAX, SLING_MIN } from '../shared/constants';
 import { SLING_ANCHOR } from '../physics/world';
 import type { Renderer } from '../render/renderer';
 
-const START_RADIUS = 2;
+const START_RADIUS = 3; // m; generous because the camera makes the sling small on phones
 
 export function clampPull(p: Vec2): Vec2 {
   const len = Math.hypot(p.x, p.y);

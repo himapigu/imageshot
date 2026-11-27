@@ -2,6 +2,8 @@ import type { BodySnap, Vec2 } from '../shared/types';
 
 export const WORLD_W = 60;
 export const WORLD_H = 25;
+/** Render-only camera: the part of the world that is actually used (sling at x=6, stages end near x=51). */
+export const VIEW = { x0: -2, x1: 54, y0: -1, y1: 20 } as const;
 
 export interface Transform {
   /** CSS pixels per meter. */
@@ -13,11 +15,17 @@ export interface Transform {
   toWorld(p: Vec2): Vec2;
 }
 
-/** World 60x25 m (y up) fitted in the canvas keeping aspect, centered horizontally, ground at the bottom. */
+/**
+ * Camera over VIEW (x -2..54, y -1..20 m, y up) fitted in the canvas keeping aspect, centered
+ * horizontally, anchored to the bottom so there is 1 m of earth under the ground line.
+ * `offsetX` is the CSS x of world x = 0. Physics is unaffected.
+ */
 export function makeTransform(cssW: number, cssH: number): Transform {
-  const scale = Math.max(1e-6, Math.min(cssW / WORLD_W, cssH / WORLD_H));
-  const offsetX = (cssW - WORLD_W * scale) / 2;
-  const groundY = cssH;
+  const viewW = VIEW.x1 - VIEW.x0;
+  const viewH = VIEW.y1 - VIEW.y0;
+  const scale = Math.max(1e-6, Math.min(cssW / viewW, cssH / viewH));
+  const offsetX = (cssW - viewW * scale) / 2 - VIEW.x0 * scale;
+  const groundY = cssH + VIEW.y0 * scale;
   return {
     scale,
     offsetX,
