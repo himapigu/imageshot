@@ -33,7 +33,7 @@ export function attachSling(
   };
 
   const down = (e: PointerEvent): void => {
-    if (pointerId !== null || !enabled()) return;
+    if (e.button !== 0 || pointerId !== null || !enabled()) return;
     const w = worldOf(e);
     if (Math.hypot(w.x - SLING_ANCHOR.x, w.y - SLING_ANCHOR.y) > START_RADIUS) return;
     pointerId = e.pointerId;
@@ -57,7 +57,7 @@ export function attachSling(
     } catch {
       /* already released */
     }
-    if (release) {
+    if (release && enabled()) {
       const pull = pullOf(e);
       if (Math.hypot(pull.x, pull.y) >= SLING_MIN) onRelease(pull);
     }
