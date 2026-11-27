@@ -18,13 +18,19 @@ function piece(id: string, ownerId: string): PieceData {
   };
 }
 
+const clients: ClientSession[] = [];
+function track(c: ClientSession): ClientSession {
+  clients.push(c);
+  return c;
+}
+
 const PULL = { x: -2.5, y: -1.5 };
 
 function setup() {
   const hub = createFakeHub();
   const host = new HostSession(hub.connect('h'), 'host');
-  const g1 = new ClientSession(hub.connect('g1'), 'one');
-  const g2 = new ClientSession(hub.connect('g2'), 'two');
+  const g1 = track(new ClientSession(hub.connect('g1'), 'one'));
+  const g2 = track(new ClientSession(hub.connect('g2'), 'two'));
   const views = new Map<string, SessionView>();
   host.on('update', (v) => views.set('h', v));
   g1.on('update', (v) => views.set('g1', v));
@@ -58,7 +64,10 @@ async function runUntilSettled(host: HostSession, max = 1500) {
   expect(host.view().phase).not.toBe('flying');
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  for (const c of clients.splice(0)) c.leave();
+  vi.useRealTimers();
+});
 
 describe('sessions', () => {
   it('lobby then start: both guests aiming with same turn order', async () => {
@@ -170,6 +179,25 @@ describe('sessions', () => {
     expect(currentPlayer(v.state!)).toBe('g2');
     expect(s.host.view().activePiece).toBeNull();
     expect(s.host.view().bodies.some((b) => b[0].startsWith('shot-2'))).toBe(false);
+    expect(v.activePiece).toBeNull();
+    expect(v.bodies.some((b) => b[0].startsWith('shot-'))).toBe(s.host.view().bodies.some((b) => b[0].startsWith('shot-')));
+    expect(v.bodies.map((b) => b[0])).toEqual(s.host.view().bodies.map((b) => b[0]));
+  });
+
+  it('a bystander leaving keeps the current shooter selection and shot valid', async () => {
+    const s = setup();
+    await startGame(s);
+    s.host.select('hp');
+    await flush();
+    s.hub.disconnect('g2');
+    await flush();
+    expect(s.host.view().activePiece).not.toBeNull();
+    expect(s.views.get('g1')!.activePiece).not.toBeNull();
+    expect(s.views.get('g1')!.state!.players.find((p) => p.id === 'g2')!.connected).toBe(false);
+    s.host.shoot(PULL);
+    expect(s.host.view().phase).toBe('flying');
+    await runUntilSettled(s.host);
+    expect(currentPlayer(s.views.get('g1')!.state!)).toBe('g1');
   });
 
   it('guests get hostLeft when the host disconnects', async () => {
@@ -186,7 +214,7 @@ describe('sessions', () => {
   it('a peer connecting after start is not added', async () => {
     const s = setup();
     await startGame(s);
-    const late = new ClientSession(s.hub.connect('late'), 'late');
+    const late = track(new ClientSession(s.hub.connect('late'), 'late'));
     const seen = vi.fn();
     late.on('update', seen);
     await flush();
@@ -197,7 +225,7 @@ describe('sessions', () => {
   it('rejects joiners beyond MAX_PLAYERS', async () => {
     const hub = createFakeHub();
     const host = new HostSession(hub.connect('h'), 'host');
-    for (let i = 0; i < MAX_PLAYERS + 1; i++) new ClientSession(hub.connect(`c${i}`), `c${i}`);
+    for (let i = 0; i < MAX_PLAYERS + 1; i++) track(new ClientSession(hub.connect(`c${i}`), `c${i}`));
     await flush();
     expect(host.view().players).toHaveLength(MAX_PLAYERS);
   });
@@ -207,7 +235,7 @@ describe('sessions', () => {
     s.host.setMyPieces([piece('hp', 'h')]);
     s.g1.setMyPieces([piece('p1', 'g1')]);
     await flush();
-    const g3 = new ClientSession(s.hub.connect('g3'), 'three');
+    const g3 = track(new ClientSession(s.hub.connect('g3'), 'three'));
     let v!: SessionView;
     g3.on('update', (x) => (v = x));
     await flush();
@@ -219,7 +247,7 @@ describe('sessions', () => {
     const host = new HostSession(hub.connect('h'), 'host');
     host.setShots(1);
     host.setMyPieces([piece('hp', 'h')]);
-    const g = new ClientSession(hub.connect('g'), 'g');
+    const g = track(new ClientSession(hub.connect('g'), 'g'));
     let gv!: SessionView;
     g.on('update', (v) => (gv = v));
     g.setMyPieces([piece('pg', 'g')]);
@@ -250,7 +278,7 @@ describe('sessions', () => {
   it('emits connectFailed when no lobby arrives in time', () => {
     vi.useFakeTimers();
     const hub = createFakeHub();
-    const g = new ClientSession(hub.connect('lonely'), 'x');
+    const g = track(new ClientSession(hub.connect('lonely'), 'x'));
     const failed = vi.fn();
     g.on('connectFailed', failed);
     vi.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);

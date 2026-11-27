@@ -130,6 +130,7 @@ export class HostSession {
     this.activePiece = null;
     this.flight = null;
     this.readySet.clear();
+    for (const owner of Object.keys(this.pieces)) if (!this.isMember(owner)) delete this.pieces[owner];
     this.broadcastLobby();
     this.emit();
   }
@@ -251,11 +252,17 @@ export class HostSession {
     }
     this.guests.delete(id);
     if (!this.state) return;
+    const wasCurrent = currentPlayer(this.state) === id;
     this.state = playerLeft(this.state, id);
     if (this.phase === 'aiming') {
-      this.dropActivePiece();
-      if (this.state.ended) this.endGame();
-      else this.beginTurn();
+      if (wasCurrent || this.state.ended) {
+        this.dropActivePiece();
+        if (this.state.ended) this.endGame();
+        else this.beginTurn();
+      } else {
+        // Bystander left: keep the shooter's selection, just tell guests about the new player list.
+        this.t.send({ t: 'turn', state: this.state });
+      }
     }
     // While flying the new state rides along with `settled`; see finishFlight.
     this.emit();

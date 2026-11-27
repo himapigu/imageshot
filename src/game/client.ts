@@ -144,11 +144,21 @@ export class ClientSession {
         if (!stages[m.stageIndex]) return;
         this.setStage(m.stageIndex);
         break;
-      case 'turn':
+      case 'turn': {
+        // Same player, same shot count: a refresh (e.g. a bystander left), so the selection stays.
+        const prev = this.state && currentPlayer(this.state);
+        const cur = currentPlayer(m.state);
+        const same =
+          this.phase === 'aiming' && !!cur && prev === cur && this.state!.shotsTaken[cur] === m.state.shotsTaken[cur];
         this.state = m.state;
         this.phase = 'aiming';
-        this.activePiece = null;
+        if (!same && this.activePiece) {
+          const gone = this.activePiece.bodyId;
+          this.bodies = this.bodies.filter((b) => b[0] !== gone);
+          this.activePiece = null;
+        }
         break;
+      }
       case 'spawn':
         this.onSpawn(m.bodyId, m.pieceId);
         break;
@@ -164,6 +174,7 @@ export class ClientSession {
         this.bodies = m.bodies;
         this.removed = m.removed;
         this.state = m.state;
+        this.activePiece = null; // launched: the body stays in the world
         break;
       case 'end':
         this.state = m.state;
