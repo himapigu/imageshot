@@ -12,7 +12,13 @@ import { polygonArea, simplify, traceContour } from './contour';
  */
 
 const MIN_PIECE_AREA = 1e-4;
-const MIN_MASK_FRACTION = 0.01;
+export const MIN_MASK_FRACTION = 0.01;
+
+/** True if the mask has enough foreground to build a real shape (else callers fall back to a rectangle). */
+export function isMaskUsable(mask: Mask): boolean {
+  const total = mask.width * mask.height;
+  return total > 0 && maskArea(mask) >= total * MIN_MASK_FRACTION;
+}
 
 type Pt = [number, number];
 
@@ -133,8 +139,7 @@ export function hullFallbackShape(contour: Vec2[], spriteScale: number): PieceSh
 export function buildPieceShape(mask: Mask, spriteScale: number): PieceShape {
   const fallback = () => rectPieceShape(mask.width, mask.height, spriteScale);
   try {
-    const total = mask.width * mask.height;
-    if (total === 0 || maskArea(mask) < total * MIN_MASK_FRACTION) return fallback();
+    if (!isMaskUsable(mask)) return fallback();
     const contour = traceContour(mask);
     if (contour.length < 3) return fallback();
 

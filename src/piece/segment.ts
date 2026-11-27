@@ -1,5 +1,5 @@
 import {
-  pipeline, SamModel, AutoProcessor, Tensor, RawImage,
+  AutoModel, SamModel, AutoProcessor, Tensor, RawImage,
   type ProgressInfo,
 } from '@huggingface/transformers';
 
@@ -7,24 +7,41 @@ const RMBG_ID = 'briaai/RMBG-1.4';
 const SAM_ID = 'Xenova/slimsam-77-uniform';
 
 type Device = 'webgpu' | 'wasm';
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyFn = (...args: any[]) => Promise<any>;
-
-let rmbgPromise: Promise<AnyFn> | null = null;
+let rmbgPromise: Promise<Rmbg> | null = null;
 let rmbgProgress: ((ratio: number) => void) | null = null;
 
+let forceWasm = false;
+
 function defaultDevice(): Device {
+  if (forceWasm) return 'wasm';
   return (navigator as Navigator & { gpu?: unknown }).gpu ? 'webgpu' : 'wasm';
 }
 
-async function createRmbg(device: Device): Promise<AnyFn> {
-  const p = await pipeline('background-removal', RMBG_ID, {
+interface Rmbg {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  model: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  processor: any;
+}
+
+async function createRmbg(device: Device): Promise<Rmbg> {
+  const model = await AutoModel.from_pretrained(RMBG_ID, {
+    // RMBG-1.4 ships a custom architecture; bypass model_type lookup.
+    config: { model_type: 'custom' } as never,
     device,
     progress_callback: (info: ProgressInfo) => {
       if (info.status === 'progress_total') rmbgProgress?.(Math.min(1, info.progress / 100));
     },
   });
-  return p as unknown as AnyFn;
+  const processor = await AutoProcessor.from_pretrained(RMBG_ID, {
+    config: {
+      do_normalize: true, do_pad: false, do_rescale: true, do_resize: true,
+      image_mean: [0.5, 0.5, 0.5], image_std: [1, 1, 1],
+      feature_extractor_type: 'ImageFeatureExtractor',
+      resample: 2, rescale_factor: 1 / 255, size: { width: 1024, height: 1024 },
+    } as never,
+  });
+  return { model, processor };
 }
 
 /** One in-flight/finished promise; WebGPU failure retries once on wasm; failure clears the memo. */
@@ -46,7 +63,7 @@ function memoLoad<T>(label: string, create: (device: Device) => Promise<T>, get:
   return attempt;
 }
 
-function loadRmbg(): Promise<AnyFn> {
+function loadRmbg(): Promise<Rmbg> {
   return memoLoad('RMBG', createRmbg, () => rmbgPromise, p => { rmbgPromise = p; });
 }
 
@@ -60,21 +77,35 @@ export async function preloadRmbg(onProgress: (ratio: number) => void): Promise<
   }
 }
 
-/** Foreground alpha (0..255) at the input canvas size. */
-export async function removeBackground(img: HTMLCanvasElement): Promise<Uint8ClampedArray> {
-  const run = await loadRmbg();
-  console.info(`[segment] RMBG input ${img.width}x${img.height}`);
-  let out: RawImage = await run(RawImage.fromCanvas(img));
-  if (out.width !== img.width || out.height !== img.height) {
-    out = await out.resize(img.width, img.height);
+/**
+ * Run `fn`; if it throws while on WebGPU, switch to wasm for the rest of the session,
+ * drop the cached models, and run it once more.
+ */
+async function withWasmRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (forceWasm || defaultDevice() === 'wasm') throw e;
+    console.warn('[segment] inference failed on webgpu, retrying on wasm', e);
+    forceWasm = true;
+    rmbgPromise = null;
+    samPromise = null;
+    embedCache = null;
+    return await fn();
   }
-  const n = img.width * img.height;
-  const alpha = new Uint8ClampedArray(n);
-  const ch = out.channels;
-  if (ch === 4) for (let i = 0; i < n; i++) alpha[i] = out.data[i * 4 + 3];
-  else if (ch === 1) alpha.set(out.data.subarray(0, n));
-  else throw new Error(`unexpected RMBG output channels: ${ch}`);
-  return alpha;
+}
+
+/** Foreground alpha (0..255) at the input canvas size. */
+export function removeBackground(img: HTMLCanvasElement): Promise<Uint8ClampedArray> {
+  return withWasmRetry(async () => {
+    const { model, processor } = await loadRmbg();
+    console.info(`[segment] RMBG input ${img.width}x${img.height}`);
+    const { pixel_values } = await processor(RawImage.fromCanvas(img));
+    const { output } = await model({ input: pixel_values });
+    const mask: RawImage = await RawImage.fromTensor(output[0].mul(255).to('uint8')).resize(img.width, img.height);
+    if (mask.channels !== 1) throw new Error(`unexpected RMBG output channels: ${mask.channels}`);
+    return new Uint8ClampedArray(mask.data);
+  });
 }
 
 // ---- SlimSAM ----
@@ -108,11 +139,18 @@ interface EmbedCache {
 let embedCache: EmbedCache | null = null;
 
 /** Click points (canvas px; label 1 = include, 0 = exclude) -> alpha at the canvas size. */
-export async function segmentWithPoints(
+export function segmentWithPoints(
   img: HTMLCanvasElement,
   points: { x: number; y: number; label: 0 | 1 }[],
 ): Promise<Uint8ClampedArray> {
-  if (points.length === 0) throw new Error('segmentWithPoints: no points');
+  if (points.length === 0) return Promise.reject(new Error('segmentWithPoints: no points'));
+  return withWasmRetry(() => runSam(img, points));
+}
+
+async function runSam(
+  img: HTMLCanvasElement,
+  points: { x: number; y: number; label: 0 | 1 }[],
+): Promise<Uint8ClampedArray> {
   const { model, processor } = await loadSam();
 
   // Embeddings are cached per canvas object; draw into a new canvas to invalidate.
