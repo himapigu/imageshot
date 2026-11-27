@@ -62,14 +62,14 @@ export function createTrysteroTransport(roomId: string): Transport {
   const ready = room.getSelf().then((s) => {
     selfId = s.peerId;
   });
-  ready.catch(() => {});
+  ready.catch((e) => console.warn('[transport] getSelf failed', e));
   return {
     get selfId() {
       return selfId;
     },
     ready,
     send(msg, to) {
-      action.send(msg as unknown as JsonValue, to ? { target: to } : undefined).catch(() => {});
+      action.send(msg as unknown as JsonValue, to ? { target: to } : undefined).catch((e) => console.warn('[transport] send failed', e));
     },
     onMessage(cb) {
       action.onMessage((data, ctx) => cb(data as unknown as Msg, ctx.peerId));
@@ -81,7 +81,7 @@ export function createTrysteroTransport(roomId: string): Transport {
       room.onPeerLeave((ctx) => cb(ctx.peerId));
     },
     leave() {
-      room.leave().catch(() => {});
+      room.leave().catch((e) => console.warn('[transport] leave failed', e));
     },
   };
 }

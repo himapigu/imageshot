@@ -8,7 +8,35 @@ const SAM_ID = 'Xenova/slimsam-77-uniform';
 
 type Device = 'webgpu' | 'wasm';
 let rmbgPromise: Promise<Rmbg> | null = null;
-let rmbgProgress: ((ratio: number) => void) | null = null;
+let modelProgress: ((ratio: number) => void) | null = null;
+const SEEN_KEY = 'imageshot.rmbgSeen';
+
+/** Where model download progress (0..1) is reported while a model loads (RMBG or SlimSAM). */
+export function setModelProgress(cb: ((ratio: number) => void) | null): void {
+  modelProgress = cb;
+}
+
+function onDownload(info: ProgressInfo): void {
+  if (info.status === 'progress_total') modelProgress?.(Math.min(1, info.progress / 100));
+}
+
+/** True when starting the auto cutout would trigger a first-time model download (not loaded now, none seen before). */
+export function rmbgNeedsDownload(): boolean {
+  if (rmbgPromise) return false;
+  try {
+    return localStorage.getItem(SEEN_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
+
+function markSeen(): void {
+  try {
+    localStorage.setItem(SEEN_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 let forceWasm = false;
 
@@ -29,9 +57,10 @@ async function createRmbg(device: Device): Promise<Rmbg> {
     // RMBG-1.4 ships a custom architecture; bypass model_type lookup.
     config: { model_type: 'custom' } as never,
     device,
-    progress_callback: (info: ProgressInfo) => {
-      if (info.status === 'progress_total') rmbgProgress?.(Math.min(1, info.progress / 100));
-    },
+    // transformers.js defaults to fp32 (~176 MB) on webgpu. RMBG-1.4 also ships model_fp16.onnx (~88 MB,
+    // dtype 'fp16') and model_quantized.onnx (~44 MB, dtype 'q8', the wasm default).
+    dtype: device === 'webgpu' ? 'fp16' : 'q8',
+    progress_callback: onDownload,
   });
   const processor = await AutoProcessor.from_pretrained(RMBG_ID, {
     config: {
@@ -41,6 +70,7 @@ async function createRmbg(device: Device): Promise<Rmbg> {
       resample: 2, rescale_factor: 1 / 255, size: { width: 1024, height: 1024 },
     } as never,
   });
+  markSeen();
   return { model, processor };
 }
 
@@ -68,12 +98,12 @@ function loadRmbg(): Promise<Rmbg> {
 }
 
 export async function preloadRmbg(onProgress: (ratio: number) => void): Promise<void> {
-  rmbgProgress = onProgress;
+  setModelProgress(onProgress);
   try {
     await loadRmbg();
     onProgress(1);
   } finally {
-    rmbgProgress = null;
+    setModelProgress(null);
   }
 }
 
@@ -119,7 +149,8 @@ let samPromise: Promise<Sam> | null = null;
 
 async function createSam(device: Device): Promise<Sam> {
   const [model, processor] = await Promise.all([
-    SamModel.from_pretrained(SAM_ID, { device, dtype: 'fp32' }),
+    // fp32 kept: the small SlimSAM encoder is the variant verified to work on both devices.
+    SamModel.from_pretrained(SAM_ID, { device, dtype: 'fp32', progress_callback: onDownload }),
     AutoProcessor.from_pretrained(SAM_ID),
   ]);
   return { model: model as Sam["model"], processor };

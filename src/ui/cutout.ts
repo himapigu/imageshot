@@ -1,4 +1,4 @@
-import { removeBackground, segmentWithPoints } from '../piece/segment';
+import { removeBackground, rmbgNeedsDownload, segmentWithPoints, setModelProgress } from '../piece/segment';
 import { makePiece } from '../piece/makePiece';
 import { fitSize } from '../piece/imageIO';
 import { SPRITE_SIDE } from '../shared/constants';
@@ -36,6 +36,8 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
   tmp.width = W;
   tmp.height = H;
 
+  const bar = el('progress', { class: 'bar', attrs: { max: '1', value: '0' } });
+  bar.hidden = true;
   const msg = el('p', { class: 'msg' });
   const setMsg = (t: string, error = false) => {
     msg.textContent = t;
@@ -112,6 +114,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
   const pointBtn = button('点で指定し直す', 'ghost', () => {
     if (busy) return;
     pointMode = true;
+    goBtn.hidden = true;
     points = [];
     refresh();
     setMsg('切り抜きたい物をタップしてください。はみ出した所は「除く」にしてタップ。');
@@ -151,6 +154,10 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
   async function runAuto(): Promise<void> {
     busy = true;
     refresh();
+    setModelProgress((r) => {
+      bar.hidden = r >= 1;
+      bar.value = r;
+    });
     setMsg('自動で切り抜き中…（初回はモデルの読み込みで時間がかかります）');
     try {
       const a = await removeBackground(src);
@@ -162,6 +169,8 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
       if (disposed) return;
       setMsg('自動の切り抜きに失敗しました（メモリ不足の可能性）。「点で指定し直す」か「切り抜かずに使う」をお試しください。', true);
     } finally {
+      setModelProgress(null);
+      bar.hidden = true;
       busy = false;
       refresh();
     }
@@ -170,7 +179,11 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
   async function runPoints(): Promise<void> {
     busy = true;
     refresh();
-    setMsg('切り抜き中…');
+    setModelProgress((r) => {
+      bar.hidden = r >= 1;
+      bar.value = r;
+    });
+    setMsg('切り抜き中…（初回はモデルを読み込みます）');
     try {
       const a = await segmentWithPoints(src, points);
       if (disposed) return;
@@ -181,6 +194,8 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
       if (disposed) return;
       setMsg('点での切り抜きに失敗しました。「切り抜かずに使う」をお試しください。', true);
     } finally {
+      setModelProgress(null);
+      bar.hidden = true;
       busy = false;
       refresh();
     }
@@ -199,6 +214,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     el('div', { class: 'panel' }, [
       el('h3', { text: '切り抜き' }),
       el('div', { class: 'stage' }, [view]),
+      bar,
       msg,
       pointTools,
       el('div', { class: 'row actions' }, [okBtn, pointBtn, rawBtn]),
@@ -206,11 +222,25 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     ]),
   ]);
   root.append(wrap);
+  const goBtn = button('続ける', 'primary big', () => {
+    goBtn.hidden = true;
+    void runAuto();
+  });
+  goBtn.hidden = true;
+  wrap.querySelector('.actions')!.before(goBtn);
   refresh();
   draw();
-  void runAuto();
+  if (rmbgNeedsDownload()) {
+    // Don't start a big download without telling the player (mobile data).
+    setMsg('初回は切り抜きモデル（約 40〜90MB）を読み込みます。Wi-Fi をおすすめします。', false);
+    goBtn.hidden = false;
+    okBtn.disabled = true;
+  } else {
+    void runAuto();
+  }
   return () => {
     disposed = true;
+    setModelProgress(null);
     wrap.remove();
   };
 }

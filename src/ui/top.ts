@@ -46,7 +46,7 @@ export function mount(root: HTMLElement, ctx: TopCtx): Unmount {
   const bar = el('progress', { class: 'bar', attrs: { max: '1', value: '0' } });
   bar.hidden = true;
   const pre = el('p', { class: 'msg' });
-  const preBtn = button('切り抜きモデルを先に読み込む（Wi-Fi 推奨・約 数十MB）', 'ghost', () => {
+  const preBtn = button('切り抜きモデルを先に読み込む（Wi-Fi 推奨・約 40〜90MB）', 'ghost', () => {
     preBtn.disabled = true;
     bar.hidden = false;
     pre.textContent = '読み込み中…';
