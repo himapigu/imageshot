@@ -169,4 +169,21 @@ describe('GameWorld', () => {
     for (let i = 0; i < 60 * 11; i++) w.step();
     expect(w.isSettled()).toBe(true);
   });
+
+  it('a piece flung off the edge of the world is removed without score and the shot settles early', () => {
+    const w = new GameWorld(stages[0]);
+    w.spawnPiece('p', square());
+    const m = w.pieceMass('p');
+    w.launch('p', { x: -30 * m, y: 2 * m }); // backwards, away from the stage
+    const events: unknown[] = [];
+    let steps = 0;
+    while (steps < 60 * 10 && !(steps > 5 && w.isSettled())) {
+      events.push(...w.step());
+      steps++;
+    }
+    expect(events).toEqual([]);
+    expect(w.removed()).toContain('p');
+    expect(w.snapshot().some((b) => b[0] === 'p')).toBe(false);
+    expect(steps).toBeLessThan(60 * 5); // well before SHOT_TIMEOUT (10 s)
+  });
 });

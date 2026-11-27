@@ -127,17 +127,23 @@ export class GameWorld {
     this.world.step(PHYS_DT);
 
     const events: ScoreEvent[] = [];
+    const strays: string[] = [];
     for (const [id, body] of this.bodies) {
       const info = body.getUserData() as Info;
-      if (info.kind === 'piece') continue;
       const p = body.getPosition();
       const out = p.x < OUT_MIN_X || p.x > OUT_MAX_X || p.y < OUT_MIN_Y;
+      if (info.kind === 'piece') {
+        // A piece that left the world can never settle: remove it (no score) so it cannot stall the shot.
+        if (out && this.launched.has(id)) strays.push(id);
+        continue;
+      }
       const dmg = this.damage.get(id) ?? 0;
       const left = (this.hp.get(id) ?? 0) - dmg;
       this.hp.set(id, left);
       if (out || left <= 0) events.push({ kind: info.kind, id });
     }
     for (const e of events) this.destroy(e.id);
+    for (const id of strays) this.destroy(id);
 
     if (this.hasLaunched) {
       this.shotSteps++;
@@ -152,6 +158,9 @@ export class GameWorld {
     this.world.destroyBody(body);
     this.bodies.delete(id);
     this.hp.delete(id);
+    this.hulls.delete(id);
+    this.grips.delete(id);
+    this.launched.delete(id);
     this.destroyed.push(id);
   }
 
