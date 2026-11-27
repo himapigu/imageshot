@@ -5,7 +5,7 @@ import { CONNECT_TIMEOUT_MS, MAX_PIECES } from '../shared/constants';
 import { stages } from '../physics/stages';
 import { currentPlayer } from './rules';
 import type { GameState, PlayerInfo } from './rules';
-import { initialBodies, spawnedSnap } from './view';
+import { initialBodies, isValidPiece, spawnedSnap } from './view';
 import type { SessionView } from './view';
 
 export type { SessionView } from './view';
@@ -34,6 +34,7 @@ export class ClientSession {
   private updateCbs: ((v: SessionView) => void)[] = [];
   private hostLeftCbs: (() => void)[] = [];
   private failedCbs: (() => void)[] = [];
+  private rejectedCbs: ((reason: 'full' | 'inProgress') => void)[] = [];
 
   constructor(private t: Transport, private name: string) {
     t.onPeerJoin((id) => t.send({ t: 'hello', name: this.name }, id));
@@ -55,9 +56,14 @@ export class ClientSession {
   on(ev: 'update', cb: (view: SessionView) => void): void;
   on(ev: 'hostLeft', cb: () => void): void;
   on(ev: 'connectFailed', cb: () => void): void;
-  on(ev: 'update' | 'hostLeft' | 'connectFailed', cb: (() => void) | ((view: SessionView) => void)): void {
+  on(ev: 'rejected', cb: (reason: 'full' | 'inProgress') => void): void;
+  on(
+    ev: 'update' | 'hostLeft' | 'connectFailed' | 'rejected',
+    cb: (() => void) | ((view: SessionView) => void) | ((reason: 'full' | 'inProgress') => void),
+  ): void {
     if (ev === 'update') this.updateCbs.push(cb as (v: SessionView) => void);
     else if (ev === 'hostLeft') this.hostLeftCbs.push(cb as () => void);
+    else if (ev === 'rejected') this.rejectedCbs.push(cb as (reason: 'full' | 'inProgress') => void);
     else this.failedCbs.push(cb as () => void);
   }
 
@@ -89,7 +95,7 @@ export class ClientSession {
   setMyPieces(p: PieceData[]): void {
     const me = this.t.selfId;
     this.pieces[me] = p.slice(0, MAX_PIECES).map((x) => ({ ...x, ownerId: me }));
-    this.t.send({ t: 'pieces', pieces: this.pieces[me] });
+    this.t.send({ t: 'pieces', ownerId: me, pieces: this.pieces[me] });
     this.emit();
   }
 
@@ -133,7 +139,17 @@ export class ClientSession {
   }
 
   private onMsg(m: Msg, from: string): void {
-    if (m.t === 'pieces') return this.onPieces(m.pieces, from);
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'pieces') return this.onPieces(m.ownerId, m.pieces, from);
+    if (m.t === 'reject') {
+      // Only the host rejects; a lobby broadcast may already have told us who the host is.
+      const fromHost = !this.hostId || from === this.hostId;
+      if (fromHost && !this.lobbyPlayers.some((p) => p.id === this.t.selfId) && (m.reason === 'full' || m.reason === 'inProgress')) {
+        this.clearTimer();
+        for (const cb of this.rejectedCbs) cb(m.reason);
+      }
+      return;
+    }
     if (m.t === 'lobby') return this.onLobby(m, from);
     if (!this.hostId || from !== this.hostId) return; // everything else is host-only
     switch (m.t) {
@@ -234,19 +250,23 @@ export class ClientSession {
       // The host knows us now: resend anything we set before that (it was dropped as coming from a non-member).
       this.announced = true;
       const mine = this.pieces[this.t.selfId];
-      if (mine) this.t.send({ t: 'pieces', pieces: mine });
+      if (mine) this.t.send({ t: 'pieces', ownerId: this.t.selfId, pieces: mine });
       if (this.myReady) this.t.send({ t: 'ready', ready: true });
     }
     this.emit();
   }
 
-  private onPieces(ps: PieceData[], from: string): void {
-    if (!Array.isArray(ps)) return;
-    const owner = ps.length ? ps[0].ownerId : from;
+  /** Own pieces arrive direct from `ownerId`, or relayed by the host (the only link guaranteed to exist). */
+  private onPieces(owner: string, ps: PieceData[], from: string): void {
+    if (!Array.isArray(ps) || typeof owner !== 'string') return;
     const relayed = !!this.hostId && from === this.hostId;
     if (!relayed && owner !== from) return;
+    if (owner === this.t.selfId) return; // never overwrite our own pieces from the network
     if (this.state) return; // pieces are fixed once the game started
-    this.pieces[owner] = ps.filter((p) => p.ownerId === owner).slice(0, MAX_PIECES);
+    this.pieces[owner] = ps
+      .filter(isValidPiece)
+      .slice(0, MAX_PIECES)
+      .map((p) => ({ ...p, ownerId: owner }));
     this.emit();
   }
 }

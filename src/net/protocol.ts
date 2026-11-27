@@ -4,7 +4,8 @@ import type { BodySnap, PieceData, ScoreEvent, Vec2 } from '../shared/types';
 export type Msg =
   | { t: 'hello'; name: string }
   | { t: 'lobby'; hostId: string; players: PlayerInfo[]; shotsPerPlayer: number; readyIds: string[] }
-  | { t: 'pieces'; pieces: PieceData[] } // 送信者自身のコマ（≤3）。ホストは全員分を中継
+  | { t: 'pieces'; ownerId: string; pieces: PieceData[] } // ownerId のコマ（≤3）。ゲスト → ホスト、ホストは他の全員へ中継
+  | { t: 'reject'; reason: 'full' | 'inProgress' } // ホスト → 入室できなかったゲスト
   | { t: 'ready'; ready: boolean }
   | { t: 'settings'; shotsPerPlayer: number }
   | { t: 'start'; state: GameState }

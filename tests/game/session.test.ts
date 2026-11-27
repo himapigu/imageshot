@@ -235,6 +235,62 @@ describe('sessions', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('a late joiner is told the game is in progress; a full room says full', async () => {
+    const s = setup();
+    await startGame(s);
+    const late = track(new ClientSession(s.hub.connect('late'), 'late'));
+    const rej = vi.fn();
+    late.on('rejected', rej);
+    await flush();
+    expect(rej).toHaveBeenCalledWith('inProgress');
+
+    const hub = createFakeHub();
+    const host = new HostSession(hub.connect('h'), 'host');
+    const extra: ClientSession[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) extra.push(track(new ClientSession(hub.connect(`c${i}`), `c${i}`)));
+    const fullRej = vi.fn();
+    for (const c of extra) c.on('rejected', fullRej);
+    await flush();
+    expect(host.view().players).toHaveLength(MAX_PLAYERS);
+    expect(fullRej).toHaveBeenCalledTimes(1);
+    expect(fullRej).toHaveBeenCalledWith('full');
+  });
+
+  it('relays a guest piece change through the host when guest-to-guest delivery is blocked', async () => {
+    const s = setup();
+    s.hub.block('g1', 'g2');
+    s.g1.setMyPieces([piece('p1', 'g1')]);
+    await flush();
+    expect(s.views.get('g2')!.pieces['g1']?.map((p) => p.id)).toEqual(['p1']);
+    s.g1.setMyPieces([piece('p1b', 'g1'), piece('p1c', 'g1')]);
+    await flush();
+    expect(s.views.get('g2')!.pieces['g1']?.map((p) => p.id)).toEqual(['p1b', 'p1c']);
+    // an emptied list is relayed too (and not credited to the host)
+    s.g1.setMyPieces([]);
+    await flush();
+    expect(s.views.get('g2')!.pieces['g1']).toEqual([]);
+    expect(s.views.get('g2')!.pieces['h']).toBeUndefined();
+  });
+
+  it('ignores malformed messages and invalid pieces without breaking the host', async () => {
+    const s = setup();
+    const raw = s.hub.connect('evil');
+    raw.send({ t: 'hello', name: 'e' });
+    await flush();
+    const bad = { ...piece('bad', 'evil'), shape: { polygons: 'nope' } } as unknown as PieceData;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const m of [null, 'str', 7, { t: 'shot' }, { t: 'pieces', ownerId: 'evil', pieces: [bad, null, piece('ok', 'evil'), piece('a', 'x'), piece('b', 'x'), piece('c', 'x')] }]) {
+      raw.send(m as never);
+    }
+    await flush();
+    warn.mockRestore();
+    expect(s.host.view().pieces['evil']).toHaveLength(3); // ok + a + b: bad and null dropped, capped at MAX_PIECES
+    expect(s.host.view().pieces['evil'].every((p) => p.ownerId === 'evil')).toBe(true);
+    expect(s.host.view().pieces['evil'].map((p) => p.id)).toEqual(['ok', 'a', 'b']);
+    s.host.setShots(3);
+    expect(s.host.view().shotsPerPlayer).toBe(3);
+  });
+
   it('rejects joiners beyond MAX_PLAYERS', async () => {
     const hub = createFakeHub();
     const host = new HostSession(hub.connect('h'), 'host');

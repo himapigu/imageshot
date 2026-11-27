@@ -7,7 +7,7 @@ import { stages } from '../physics/stages';
 import { pullToImpulse } from '../physics/launch';
 import { applyEvents, createGame, currentPlayer, endTurn, playerLeft } from './rules';
 import type { GameState, PlayerInfo } from './rules';
-import { MAX_SHOTS, MIN_SHOTS, initialBodies, isFinitePull } from './view';
+import { MAX_SHOTS, MIN_SHOTS, initialBodies, isFinitePull, isValidPiece } from './view';
 import type { SessionView } from './view';
 
 export type { SessionView } from './view';
@@ -91,7 +91,7 @@ export class HostSession {
   setMyPieces(p: PieceData[]): void {
     const me = this.t.selfId;
     this.pieces[me] = p.slice(0, MAX_PIECES).map((x) => ({ ...x, ownerId: me }));
-    this.t.send({ t: 'pieces', pieces: this.pieces[me] });
+    this.t.send({ t: 'pieces', ownerId: me, pieces: this.pieces[me] });
     this.emit();
   }
 
@@ -192,12 +192,29 @@ export class HostSession {
   }
 
   private onMsg(m: Msg, from: string): void {
+    if (!m || typeof m !== 'object') return;
+    try {
+      this.dispatch(m, from);
+    } catch (e) {
+      console.warn('[host] bad message ignored', e);
+    }
+  }
+
+  private dispatch(m: Msg, from: string): void {
     switch (m.t) {
       case 'hello':
         return this.onHello(from, m.name);
       case 'pieces': {
         if (this.phase !== 'lobby' || !this.isMember(from) || !Array.isArray(m.pieces)) return;
-        this.pieces[from] = m.pieces.filter((p) => p.ownerId === from).slice(0, MAX_PIECES);
+        // The sender's own pieces only (owner is the transport-level sender, never trusted from the payload).
+        this.pieces[from] = m.pieces
+          .filter(isValidPiece)
+          .slice(0, MAX_PIECES)
+          .map((p) => ({ ...p, ownerId: from }));
+        // Relay to everyone else: guest-to-guest links may not exist, the host link always does.
+        for (const g of this.guests.keys()) {
+          if (g !== from) this.t.send({ t: 'pieces', ownerId: from, pieces: this.pieces[from] }, g);
+        }
         this.readyIfNoPieces(from);
         this.emit();
         return;
@@ -228,16 +245,23 @@ export class HostSession {
   }
 
   private onHello(from: string, name: string): void {
-    if (this.phase !== 'lobby' || typeof name !== 'string') return;
+    if (typeof name !== 'string') return;
     const known = this.guests.has(from);
+    if (this.phase !== 'lobby') {
+      if (!known) this.t.send({ t: 'reject', reason: 'inProgress' }, from);
+      return;
+    }
     if (!known) {
-      if (this.guests.size + 1 >= MAX_PLAYERS) return;
+      if (this.guests.size + 1 >= MAX_PLAYERS) {
+        this.t.send({ t: 'reject', reason: 'full' }, from);
+        return;
+      }
       this.guests.set(from, name.slice(0, 20));
     }
     this.broadcastLobby();
     if (!known) {
       for (const [owner, ps] of Object.entries(this.pieces)) {
-        if (owner !== from && ps.length) this.t.send({ t: 'pieces', pieces: ps }, from);
+        if (owner !== from && ps.length) this.t.send({ t: 'pieces', ownerId: owner, pieces: ps }, from);
       }
     }
     this.emit();

@@ -21,8 +21,15 @@ interface Node {
   leaveCbs: ((id: string) => void)[];
 }
 
-export function createFakeHub(): { connect(id: string): Transport; disconnect(id: string): void } {
+export function createFakeHub(): {
+  connect(id: string): Transport;
+  disconnect(id: string): void;
+  /** Drop every message between a and b (both directions) while both stay connected, like a failed WebRTC link. */
+  block(a: string, b: string): void;
+} {
   const nodes = new Map<string, Node>();
+  const blocked = new Set<string>();
+  const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 
   const notify = (target: Node, kind: 'joinCbs' | 'leaveCbs', id: string) =>
     queueMicrotask(() => {
@@ -49,6 +56,7 @@ export function createFakeHub(): { connect(id: string): Transport; disconnect(id
             ? [...nodes.values()].filter((n) => n !== node)
             : [nodes.get(to)].filter((n): n is Node => !!n && n !== node);
         for (const t of targets) {
+          if (blocked.has(pairKey(id, t.id))) continue;
           const copy = structuredClone(msg);
           queueMicrotask(() => {
             if (nodes.get(t.id) !== t) return;
@@ -70,5 +78,5 @@ export function createFakeHub(): { connect(id: string): Transport; disconnect(id
     return node.transport;
   }
 
-  return { connect, disconnect };
+  return { connect, disconnect, block: (a, b) => void blocked.add(pairKey(a, b)) };
 }
