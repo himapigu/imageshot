@@ -77,6 +77,16 @@ export class GameWorld {
     this.grips.set(id, { x: shape.grip.x, y: shape.grip.y });
   }
 
+  /** Remove a spawned piece that has not been launched (re-select before shooting). */
+  removePiece(id: string): void {
+    const body = this.bodies.get(id);
+    if (!body || this.launched.has(id) || (body.getUserData() as Info).kind !== 'piece') return;
+    this.world.destroyBody(body);
+    this.bodies.delete(id);
+    this.hulls.delete(id);
+    this.grips.delete(id);
+  }
+
   pieceMass(id: string): number {
     return this.bodies.get(id)?.getMass() ?? 0;
   }
