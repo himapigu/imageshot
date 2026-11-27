@@ -47,7 +47,7 @@ export function convexHull(p: Vec2[]): Polygon {
 }
 
 /** Split a convex polygon with >MAX_POLY_VERTS vertices into convex fan pieces from vertex 0. */
-function fanSplit(p: Pt[]): Pt[][] {
+export function fanSplit(p: Pt[]): Pt[][] {
   if (p.length <= MAX_POLY_VERTS) return [p];
   const out: Pt[][] = [];
   const step = MAX_POLY_VERTS - 1; // each piece: v0 + up to 7 consecutive vertices
@@ -120,6 +120,16 @@ function decompose(pts: Pt[]): Pt[][] {
   return parts.flatMap(part => fanSplit(part as Pt[]));
 }
 
+/** Convex hull of the pixel contour as a single shape, normalized by the HULL's area. */
+export function hullFallbackShape(contour: Vec2[], spriteScale: number): PieceShape | null {
+  const hullPx = convexHull(contour);
+  const a = Math.abs(polygonArea(hullPx));
+  if (hullPx.length < 3 || !(a > 0)) return null;
+  const scale = Math.sqrt(PIECE_AREA / a);
+  const hull = convexHull(toMeters(hullPx, scale).map(([x, y]) => ({ x, y })));
+  return finish(fanSplit(hull.map(v => [v.x, v.y] as Pt)), scale, spriteScale);
+}
+
 export function buildPieceShape(mask: Mask, spriteScale: number): PieceShape {
   const fallback = () => rectPieceShape(mask.width, mask.height, spriteScale);
   try {
@@ -148,13 +158,11 @@ export function buildPieceShape(mask: Mask, spriteScale: number): PieceShape {
       const scale = Math.sqrt(PIECE_AREA / Math.abs(polygonArea(simp)));
       result = finish(decompose(toMeters(simp, scale)), scale, spriteScale);
     } else {
-      // convex hull of the contour as a single fallback shape
-      const scale = Math.sqrt(PIECE_AREA / Math.abs(polygonArea(contour)));
-      const hull = convexHull(toMeters(contour, scale).map(([x, y]) => ({ x, y })));
-      result = finish(fanSplit(hull.map(v => [v.x, v.y] as Pt)), scale, spriteScale);
+      result = hullFallbackShape(contour, spriteScale);
     }
     return result ?? fallback();
-  } catch {
+  } catch (e) {
+    console.warn('buildPieceShape fallback', e);
     return fallback();
   }
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPieceShape, rectPieceShape, convexHull } from '../../src/piece/shape';
+import { buildPieceShape, rectPieceShape, convexHull, fanSplit, hullFallbackShape } from '../../src/piece/shape';
 import { PIECE_AREA } from '../../src/shared/constants';
 import type { Mask, PieceShape, Vec2 } from '../../src/shared/types';
 
@@ -93,7 +93,7 @@ describe('buildPieceShape', () => {
     const a = buildPieceShape(square(), 1);
     const big = blank(80, 80); rect(big, 10, 10, 60, 60);
     const b = buildPieceShape(big, 1);
-    expect(total(b)).toBeCloseTo(total(a), 1);
+    expect(Math.abs(total(b) / total(a) - 1)).toBeLessThan(0.02);
   });
 
   it('sprite scale: metersPerPixel and spriteCentroid', () => {
@@ -118,6 +118,8 @@ describe('rectPieceShape / convexHull', () => {
   it('rect: area PIECE_AREA, one 4-vertex CCW polygon', () => {
     const s = rectPieceShape(200, 100, 1);
     expect(s.polygons).toHaveLength(1);
+    expect(s.polygons[0]).toHaveLength(4);
+    expect(area(s.polygons[0])).toBeGreaterThan(0);
     expect(total(s)).toBeCloseTo(PIECE_AREA, 6);
     expect(s.grip).toEqual({ x: 0, y: 0 });
   });
@@ -125,5 +127,31 @@ describe('rectPieceShape / convexHull', () => {
     const h = convexHull([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }, { x: 1, y: 1 }]);
     expect(h).toHaveLength(4);
     expect(area(h)).toBeCloseTo(4, 9);
+  });
+});
+
+describe('fan split and hull fallback', () => {
+  const circle = (n: number): [number, number][] =>
+    Array.from({ length: n }, (_, i) => [Math.cos((2 * Math.PI * i) / n), Math.sin((2 * Math.PI * i) / n)]);
+  it('fanSplit: 30-gon -> pieces <=8 verts, convex, area preserved', () => {
+    const poly = circle(30);
+    const parts = fanSplit(poly);
+    expect(parts.length).toBeGreaterThan(1);
+    let sum = 0;
+    for (const p of parts) {
+      const q = p.map(([x, y]) => ({ x, y }));
+      expect(q.length).toBeLessThanOrEqual(8);
+      expect(q.length).toBeGreaterThanOrEqual(3);
+      expect(isConvex(q)).toBe(true);
+      sum += area(q);
+    }
+    expect(sum).toBeCloseTo(area(poly.map(([x, y]) => ({ x, y }))), 9);
+  });
+  it('hullFallbackShape: area ~ PIECE_AREA, valid pieces', () => {
+    const c = Array.from({ length: 40 }, (_, i) => ({
+      x: 50 + 40 * Math.cos((2 * Math.PI * i) / 40), y: 50 - 20 * Math.sin((2 * Math.PI * i) / 40) }));
+    const s = hullFallbackShape(c, 1)!;
+    expect(Math.abs(total(s) / PIECE_AREA - 1)).toBeLessThan(0.02);
+    checkValid(s);
   });
 });
