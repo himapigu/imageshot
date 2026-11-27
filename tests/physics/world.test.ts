@@ -107,13 +107,58 @@ describe('GameWorld', () => {
     }
   });
 
-  it('a hard hit destroys things and reports score events', () => {
+  it('a piece smashing a target scores it and removes it', () => {
+    const stage = { name: 't', blocks: [], targets: [{ id: 'tt', x: 12, y: 0.5, r: 0.5 }] };
+    const w = new GameWorld(stage);
+    w.spawnPiece('p', square());
+    w.launch('p', { x: 20 * w.pieceMass('p'), y: -10 * w.pieceMass('p') }); // fast, downward into the target
+    const ev: { kind: string; id: string }[] = [];
+    for (let i = 0; i < 600 && !(i > 5 && w.isSettled()); i++) ev.push(...w.step());
+    expect(ev).toContainEqual({ kind: 'target', id: 'tt' });
+    expect(w.targetsRemaining()).toBe(0);
+    expect(w.removed()).toContain('tt');
+  });
+
+  it('a piece smashing a weak block scores a block event', () => {
+    const stage = { name: 'b', blocks: [{ id: 'ib', x: 12, y: 0.5, w: 1, h: 1, angle: 0, material: 'ice' as const }], targets: [] };
+    const w = new GameWorld(stage);
+    w.spawnPiece('p', square());
+    w.launch('p', { x: 20 * w.pieceMass('p'), y: -10 * w.pieceMass('p') });
+    const ev: { kind: string; id: string }[] = [];
+    for (let i = 0; i < 300; i++) ev.push(...w.step());
+    expect(ev).toContainEqual({ kind: 'block', id: 'ib' });
+    expect(w.removed()).toContain('ib');
+  });
+
+  it('a target out of bounds is destroyed', () => {
+    const w = new GameWorld({ name: 'o', blocks: [], targets: [{ id: 'far', x: 70, y: 3, r: 0.5 }] });
+    const ev = w.step();
+    expect(ev).toEqual([{ kind: 'target', id: 'far' }]);
+    expect(w.targetsRemaining()).toBe(0);
+  });
+
+  it('applySnapshot removes non-piece bodies absent from the snapshot', () => {
     const w = new GameWorld(stages[0]);
     w.spawnPiece('p', square());
-    w.launch('p', { x: 60, y: 30 });
-    const ev = [];
-    for (let i = 0; i < 600; i++) ev.push(...w.step());
-    expect(ev.length).toBe(w.removed().length);
+    const snap = w.snapshot().filter(b => b[0] !== 't1');
+    w.applySnapshot(snap);
+    expect(w.removed()).toContain('t1');
+    expect(w.snapshot().some(b => b[0] === 't1')).toBe(false);
+    expect(w.snapshot().some(b => b[0] === 'p')).toBe(true);
+  });
+
+  it('snapshot round-trips a spinning L piece including angle', () => {
+    const a = new GameWorld(stages[0]);
+    const b = new GameWorld(stages[0]);
+    for (const w of [a, b]) w.spawnPiece('L', lShape());
+    a.launch('L', { x: 30, y: 12 });
+    for (let i = 0; i < 120; i++) a.step();
+    const sa = a.snapshot();
+    b.applySnapshot(sa);
+    const sb = b.snapshot();
+    expect(sb.map(r => r[0])).toEqual(sa.map(r => r[0]));
+    sa.forEach((r, i) => { for (let j = 1; j < 4; j++) expect(sb[i][j] as number).toBeCloseTo(r[j] as number, 9); });
+    for (const r of sa) { expect(r[3]).toBeLessThanOrEqual(Math.PI); expect(r[3]).toBeGreaterThan(-Math.PI); }
   });
 
   it('settles after a shot (or times out)', () => {

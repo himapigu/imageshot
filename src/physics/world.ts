@@ -26,6 +26,7 @@ export class GameWorld {
   private hp = new Map<string, number>();
   private damage = new Map<string, number>();
   private hulls = new Map<string, Vec2[]>();
+  private grips = new Map<string, Vec2>();
   private launched = new Set<string>();
   private destroyed: string[] = [];
   private dragK: number;
@@ -73,7 +74,7 @@ export class GameWorld {
     }
     this.bodies.set(id, body);
     this.hulls.set(id, shape.hull.map(p => ({ x: p.x, y: p.y })));
-    (body as any).__grip = { x: shape.grip.x, y: shape.grip.y };
+    this.grips.set(id, { x: shape.grip.x, y: shape.grip.y });
   }
 
   pieceMass(id: string): number {
@@ -86,9 +87,9 @@ export class GameWorld {
 
   launch(id: string, impulse: Vec2): void {
     const body = this.bodies.get(id);
-    if (!body) return;
-    const grip = (body as any).__grip as Vec2 | undefined;
-    const point = grip ? body.getWorldPoint(planck.Vec2(grip.x, grip.y)) : body.getWorldCenter();
+    const grip = this.grips.get(id);
+    if (!body || !grip || this.launched.has(id)) return;
+    const point = body.getWorldPoint(planck.Vec2(grip.x, grip.y));
     body.setGravityScale(1);
     body.applyLinearImpulse(planck.Vec2(impulse.x, impulse.y), point, true);
     this.launched.add(id);
@@ -161,7 +162,8 @@ export class GameWorld {
     const out: BodySnap[] = [];
     for (const [id, body] of this.bodies) {
       const p = body.getPosition();
-      out.push([id, p.x, p.y, body.getAngle()]);
+      const a = body.getAngle();
+      out.push([id, p.x, p.y, Math.atan2(Math.sin(a), Math.cos(a))]); // normalized to (-PI, PI]
     }
     return out;
   }
