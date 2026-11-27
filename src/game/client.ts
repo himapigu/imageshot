@@ -27,6 +27,7 @@ export class ClientSession {
   private removed: string[] = [];
   private snapTick = 0;
   private activePiece: { bodyId: string; pieceId: string } | null = null;
+  private shotPieces: Record<string, string> = {};
   private myReady = false;
   private announced = false;
   private timer: ReturnType<typeof setTimeout> | null;
@@ -78,6 +79,7 @@ export class ClientSession {
       removed: this.removed,
       snapTick: this.snapTick,
       activePiece: this.activePiece,
+      shotPieces: this.shotPieces,
       myTurn: this.phase === 'aiming' && !!this.state && currentPlayer(this.state) === me,
       shotsPerPlayer: this.state ? this.state.shotsPerPlayer : this.shots,
       hostId: this.hostId,
@@ -127,6 +129,7 @@ export class ClientSession {
     this.bodies = initialBodies(stages[i]);
     this.removed = [];
     this.snapTick = 0;
+    this.shotPieces = {};
   }
 
   private onMsg(m: Msg, from: string): void {
@@ -155,6 +158,7 @@ export class ClientSession {
         if (!same && this.activePiece) {
           const gone = this.activePiece.bodyId;
           this.bodies = this.bodies.filter((b) => b[0] !== gone);
+          this.dropShot(gone);
           this.activePiece = null;
         }
         break;
@@ -187,10 +191,19 @@ export class ClientSession {
     this.emit();
   }
 
+  private dropShot(bodyId: string): void {
+    const { [bodyId]: _gone, ...rest } = this.shotPieces;
+    this.shotPieces = rest;
+  }
+
   private onSpawn(bodyId: string, pieceId: string): void {
     if (!this.state) return;
-    if (this.activePiece) this.bodies = this.bodies.filter((b) => b[0] !== this.activePiece!.bodyId);
+    if (this.activePiece) {
+      this.bodies = this.bodies.filter((b) => b[0] !== this.activePiece!.bodyId);
+      this.dropShot(this.activePiece.bodyId);
+    }
     this.activePiece = { bodyId, pieceId };
+    this.shotPieces = { ...this.shotPieces, [bodyId]: pieceId };
     const owner = currentPlayer(this.state);
     const piece = owner ? this.pieces[owner]?.find((p) => p.id === pieceId) : undefined;
     if (piece) this.bodies = [...this.bodies, spawnedSnap(bodyId, piece)];
@@ -208,6 +221,7 @@ export class ClientSession {
       this.bodies = [];
       this.removed = [];
       this.snapTick = 0;
+      this.shotPieces = {};
       this.activePiece = null;
       this.myReady = false;
     }

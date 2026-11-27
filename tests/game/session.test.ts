@@ -147,6 +147,19 @@ describe('sessions', () => {
     expect(s.host.view().state).toEqual(s.views.get('g1')!.state);
   });
 
+  it('shotPieces maps the launched body on guests after settle', async () => {
+    const s = setup();
+    await startGame(s);
+    await playShot(s, 'h', 'hp');
+    await runUntilSettled(s.host);
+    const bodyId = s.host.view().shotPieces && Object.keys(s.host.view().shotPieces)[0];
+    expect(bodyId).toBeTruthy();
+    for (const k of ['g1', 'g2']) {
+      expect(s.views.get(k)!.shotPieces).toEqual({ [bodyId]: 'hp' });
+    }
+    expect(s.host.view().shotPieces).toEqual({ [bodyId]: 'hp' });
+  });
+
   it('shooter disconnects mid-flight: flight settles, next player (not the one after) gets the turn', async () => {
     const s = setup();
     await startGame(s);

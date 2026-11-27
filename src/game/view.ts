@@ -13,6 +13,8 @@ export interface SessionView {
   removed: string[];
   snapTick: number;
   activePiece: { bodyId: string; pieceId: string } | null;
+  /** bodyId -> pieceId of every piece spawned on the current stage (launched ones stay in the world). */
+  shotPieces: Record<string, string>;
   myTurn: boolean;
   /** Extras for the UI (not in the original brief). */
   shotsPerPlayer: number;

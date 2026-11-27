@@ -37,6 +37,7 @@ export class HostSession {
   private snapTick = 0;
   private activePiece: { bodyId: string; pieceId: string } | null = null;
   private shotSeq = 0;
+  private shotPieces: Record<string, string> = {};
   private flight: Flight | null = null;
   private listeners: ((v: SessionView) => void)[] = [];
 
@@ -78,6 +79,7 @@ export class HostSession {
       removed: this.removed,
       snapTick: this.snapTick,
       activePiece: this.activePiece,
+      shotPieces: this.shotPieces,
       myTurn: this.phase === 'aiming' && !!this.state && currentPlayer(this.state) === me,
       shotsPerPlayer: this.state ? this.state.shotsPerPlayer : this.shots,
       hostId: me,
@@ -128,6 +130,7 @@ export class HostSession {
     this.removed = [];
     this.snapTick = 0;
     this.activePiece = null;
+    this.shotPieces = {};
     this.flight = null;
     this.readySet.clear();
     for (const owner of Object.keys(this.pieces)) if (!this.isMember(owner)) delete this.pieces[owner];
@@ -268,8 +271,16 @@ export class HostSession {
     this.emit();
   }
 
+  private omit(bodyId: string): Record<string, string> {
+    const { [bodyId]: _gone, ...rest } = this.shotPieces;
+    return rest;
+  }
+
   private dropActivePiece(): void {
-    if (this.activePiece) this.gameWorld?.removePiece(this.activePiece.bodyId);
+    if (this.activePiece) {
+      this.gameWorld?.removePiece(this.activePiece.bodyId);
+      this.shotPieces = this.omit(this.activePiece.bodyId);
+    }
     this.activePiece = null;
     this.bodies = this.gameWorld?.snapshot() ?? [];
   }
@@ -280,6 +291,7 @@ export class HostSession {
     this.bodies = initialBodies(stages[st.stageIndex]);
     this.removed = [];
     this.snapTick = 0;
+    this.shotPieces = {};
     this.t.send({ t: 'stage', stageIndex: st.stageIndex });
   }
 
@@ -302,10 +314,14 @@ export class HostSession {
     if (this.phase !== 'aiming' || !st || !this.gameWorld || currentPlayer(st) !== from) return;
     const piece = this.pieces[from]?.find((p) => p.id === pieceId);
     if (!piece) return;
-    if (this.activePiece) this.gameWorld.removePiece(this.activePiece.bodyId);
+    if (this.activePiece) {
+      this.gameWorld.removePiece(this.activePiece.bodyId);
+      this.shotPieces = this.omit(this.activePiece.bodyId);
+    }
     const bodyId = `shot-${++this.shotSeq}`;
     this.gameWorld.spawnPiece(bodyId, piece.shape);
     this.activePiece = { bodyId, pieceId };
+    this.shotPieces = { ...this.shotPieces, [bodyId]: pieceId };
     this.bodies = this.gameWorld.snapshot();
     this.t.send({ t: 'spawn', bodyId, pieceId });
     this.emit();

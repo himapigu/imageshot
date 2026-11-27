@@ -1,0 +1,46 @@
+import type { BodySnap, Vec2 } from '../shared/types';
+
+export const WORLD_W = 60;
+export const WORLD_H = 25;
+
+export interface Transform {
+  /** CSS pixels per meter. */
+  scale: number;
+  offsetX: number;
+  /** CSS y of the ground (world y = 0). */
+  groundY: number;
+  toScreen(p: Vec2): Vec2;
+  toWorld(p: Vec2): Vec2;
+}
+
+/** World 60x25 m (y up) fitted in the canvas keeping aspect, centered horizontally, ground at the bottom. */
+export function makeTransform(cssW: number, cssH: number): Transform {
+  const scale = Math.max(1e-6, Math.min(cssW / WORLD_W, cssH / WORLD_H));
+  const offsetX = (cssW - WORLD_W * scale) / 2;
+  const groundY = cssH;
+  return {
+    scale,
+    offsetX,
+    groundY,
+    toScreen: (p) => ({ x: offsetX + p.x * scale, y: groundY - p.y * scale }),
+    toWorld: (p) => ({ x: (p.x - offsetX) / scale, y: (groundY - p.y) / scale }),
+  };
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let d = (b - a) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  else if (d < -Math.PI) d += 2 * Math.PI;
+  return a + d * t;
+}
+
+/** Interpolates a -> b by t (clamped to [0,1]); angles take the shortest path; ids absent from b are dropped. */
+export function interpolate(a: BodySnap[], b: BodySnap[], t: number): BodySnap[] {
+  const k = Math.min(1, Math.max(0, t));
+  const prev = new Map(a.map((s) => [s[0], s] as const));
+  return b.map((s) => {
+    const p = prev.get(s[0]);
+    if (!p) return s;
+    return [s[0], p[1] + (s[1] - p[1]) * k, p[2] + (s[2] - p[2]) * k, lerpAngle(p[3], s[3], k)];
+  });
+}
