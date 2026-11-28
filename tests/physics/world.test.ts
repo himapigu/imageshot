@@ -151,7 +151,7 @@ describe('GameWorld', () => {
     const a = new GameWorld(stages[0]);
     const b = new GameWorld(stages[0]);
     for (const w of [a, b]) w.spawnPiece('L', lShape());
-    a.launch('L', { x: 30, y: 12 });
+    a.launch('L', { x: 12, y: 6 }); // stays inside the world for the 2 s below
     for (let i = 0; i < 120; i++) a.step();
     const sa = a.snapshot();
     b.applySnapshot(sa);

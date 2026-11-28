@@ -17,6 +17,7 @@ npm install
 npm run dev     # 開発サーバー
 npm test        # テスト
 npm run build   # dist/ に静的ファイルを生成
+npx vitest run --config dev/vitest.sim.config.ts --silent=false   # バランス確認（全ステージを角度×強さで総当たり試射）
 ```
 
 `main` への push で GitHub Actions が GitHub Pages にデプロイします。初回だけ、リポジトリの **Settings → Pages → Source** を **「GitHub Actions」** に設定してください（設定するまでデプロイされません）。

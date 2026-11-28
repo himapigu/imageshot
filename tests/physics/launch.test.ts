@@ -6,7 +6,7 @@ describe('pullToImpulse', () => {
   });
   it('clamps to the max pull', () => {
     const a = pullToImpulse({ x: -10, y: 0 }, 1)!;
-    const b = pullToImpulse({ x: -3, y: 0 }, 1)!;
+    const b = pullToImpulse({ x: -4, y: 0 }, 1)!; // SLING_MAX
     expect(Math.hypot(a.x, a.y)).toBeCloseTo(Math.hypot(b.x, b.y));
   });
   it('shoots opposite to the pull', () => {

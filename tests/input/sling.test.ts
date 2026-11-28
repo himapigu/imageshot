@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { clampPull } from '../../src/input/sling';
 
 describe('clampPull', () => {
-  it('clamps long pulls to SLING_MAX = 3', () => {
+  it('clamps long pulls to SLING_MAX = 4', () => {
     const p = clampPull({ x: -10, y: 0 });
-    expect(Math.hypot(p.x, p.y)).toBeCloseTo(3);
-    expect(p.x).toBeCloseTo(-3);
+    expect(Math.hypot(p.x, p.y)).toBeCloseTo(4);
+    expect(p.x).toBeCloseTo(-4);
   });
   it('keeps short pulls and handles zero', () => {
     expect(clampPull({ x: 1, y: 1 })).toEqual({ x: 1, y: 1 });

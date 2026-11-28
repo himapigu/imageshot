@@ -1,6 +1,6 @@
 export const MAX_IMAGE_SIDE = 1024;
 export const SPRITE_SIDE = 256;
-export const PIECE_AREA = 1.0;
+export const PIECE_AREA = 1.44;
 export const PIECE_DENSITY = 1.0;
 export const MAX_POLY_VERTS = 8;
 export const PHYS_DT = 1 / 60;
@@ -16,6 +16,6 @@ export const MAX_PIECES = 3;
 export const ROOM_ID_LEN = 12;
 export const CONNECT_TIMEOUT_MS = 40000;
 export const SLING_MIN = 0.3;
-export const SLING_MAX = 3;
+export const SLING_MAX = 4;
 export const APP_ID = 'imageshot-v1';
 export const TURN_STORAGE_KEY = 'imageshot.turn';

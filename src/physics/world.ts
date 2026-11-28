@@ -8,15 +8,16 @@ export const WORLD_WIDTH = 60;
 export const SLING_ANCHOR: Vec2 = { x: 6, y: 4 };
 
 const MATERIALS: Record<Material, { density: number; hp: number }> = {
-  wood: { density: 0.6, hp: 30 },
-  stone: { density: 2.0, hp: 80 },
-  ice: { density: 0.9, hp: 15 },
+  wood: { density: 0.6, hp: 15 },
+  stone: { density: 2.0, hp: 40 },
+  ice: { density: 0.9, hp: 8 },
 };
-const TARGET_HP = 20;
+/** Tuned with dev/balance.sim.ts: a direct hit breaks a target roughly 55-90% of the time. */
+const TARGET_HP = 8;
 const TARGET_DENSITY = 0.5;
 /** Per-contact, per-step normal impulse below this is treated as resting load, not damage. */
 const DAMAGE_FLOOR = 2;
-const OUT_MIN_X = -5, OUT_MAX_X = 65, OUT_MIN_Y = -5;
+const OUT_MIN_X = -5, OUT_MAX_X = 42, OUT_MIN_Y = -5;
 
 interface Info { id: string; kind: 'piece' | 'block' | 'target' }
 

@@ -1,7 +1,8 @@
 import type { Vec2 } from '../shared/types';
 import { SLING_MAX, SLING_MIN } from '../shared/constants';
 
-export const LAUNCH_K = 9;
+/** Full pull (SLING_MAX) reaches about x=36-40, just past the right edge of the view. */
+export const LAUNCH_K = 5.5;
 
 /** Pull vector (grip relative to anchor) -> launch impulse, or null if the pull is too small. */
 export function pullToImpulse(pull: Vec2, mass: number): Vec2 | null {
