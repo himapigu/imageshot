@@ -38,7 +38,31 @@ function markSeen(): void {
   }
 }
 
-let forceWasm = false;
+export interface DeviceHints {
+  userAgent: string;
+  maxTouchPoints: number;
+  mobile?: boolean;        // navigator.userAgentData.mobile (Chromium only)
+  deviceMemory?: number;   // GB, navigator.deviceMemory (Chromium only)
+}
+
+/** Phones/tablets and <=4 GB devices: tab memory is tight, so cut out at a lower resolution on wasm. */
+export function isLowMemory(h: DeviceHints): boolean {
+  if (h.mobile) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(h.userAgent)) return true;
+  if (/Macintosh/.test(h.userAgent) && h.maxTouchPoints > 1) return true; // iPadOS reports as a Mac
+  return h.deviceMemory !== undefined && h.deviceMemory <= 4;
+}
+
+function currentHints(): DeviceHints {
+  const nav = navigator as Navigator & { userAgentData?: { mobile?: boolean }; deviceMemory?: number };
+  return { userAgent: nav.userAgent, maxTouchPoints: nav.maxTouchPoints ?? 0, mobile: nav.userAgentData?.mobile, deviceMemory: nav.deviceMemory };
+}
+
+const LOW_MEMORY = typeof navigator !== 'undefined' && isLowMemory(currentHints());
+/** RMBG input side. The full 1024 needs several hundred MB of activations, which phones cannot spare. */
+const RMBG_SIDE = LOW_MEMORY ? 512 : 1024;
+
+let forceWasm = LOW_MEMORY;
 
 function defaultDevice(): Device {
   if (forceWasm) return 'wasm';
@@ -67,7 +91,7 @@ async function createRmbg(device: Device): Promise<Rmbg> {
       do_normalize: true, do_pad: false, do_rescale: true, do_resize: true,
       image_mean: [0.5, 0.5, 0.5], image_std: [1, 1, 1],
       feature_extractor_type: 'ImageFeatureExtractor',
-      resample: 2, rescale_factor: 1 / 255, size: { width: 1024, height: 1024 },
+      resample: 2, rescale_factor: 1 / 255, size: { width: RMBG_SIDE, height: RMBG_SIDE },
     } as never,
   });
   markSeen();
@@ -93,7 +117,23 @@ function memoLoad<T>(label: string, create: (device: Device) => Promise<T>, get:
   return attempt;
 }
 
-function loadRmbg(): Promise<Rmbg> {
+/** On low-memory devices keep only one model alive: free the other before loading. */
+async function release(p: Promise<{ model: { dispose(): Promise<unknown> } }> | null): Promise<void> {
+  if (!p) return;
+  try {
+    await (await p).model.dispose();
+  } catch {
+    /* failed load or already gone */
+  }
+}
+
+async function loadRmbg(): Promise<Rmbg> {
+  if (LOW_MEMORY && samPromise) {
+    const p = samPromise;
+    samPromise = null;
+    embedCache = null;
+    await release(p);
+  }
   return memoLoad('RMBG', createRmbg, () => rmbgPromise, p => { rmbgPromise = p; });
 }
 
@@ -129,7 +169,7 @@ async function withWasmRetry<T>(fn: () => Promise<T>): Promise<T> {
 export function removeBackground(img: HTMLCanvasElement): Promise<Uint8ClampedArray> {
   return withWasmRetry(async () => {
     const { model, processor } = await loadRmbg();
-    console.info(`[segment] RMBG input ${img.width}x${img.height}`);
+    console.info(`[segment] RMBG input ${img.width}x${img.height} at ${RMBG_SIDE}, ${defaultDevice()}`);
     const { pixel_values } = await processor(RawImage.fromCanvas(img));
     const { output } = await model({ input: pixel_values });
     const mask: RawImage = await RawImage.fromTensor(output[0].mul(255).to('uint8')).resize(img.width, img.height);
@@ -156,7 +196,12 @@ async function createSam(device: Device): Promise<Sam> {
   return { model: model as Sam["model"], processor };
 }
 
-function loadSam(): Promise<Sam> {
+async function loadSam(): Promise<Sam> {
+  if (LOW_MEMORY && rmbgPromise) {
+    const p = rmbgPromise;
+    rmbgPromise = null;
+    await release(p);
+  }
   return memoLoad('SlimSAM', createSam, () => samPromise, p => { samPromise = p; });
 }
 

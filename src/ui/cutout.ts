@@ -166,7 +166,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     } catch (e) {
       console.error(e);
       if (disposed) return;
-      setMsg('自動の切り抜きに失敗しました（メモリ不足の可能性）。「点で指定し直す」か「切り抜かずに使う」をお試しください。', true);
+      setMsg(`自動の切り抜きに失敗しました。「点で指定し直す」か「切り抜かずに使う」をお試しください。（${errText(e)}）`, true);
     } finally {
       setModelProgress(null);
       bar.hidden = true;
@@ -191,7 +191,7 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     } catch (e) {
       console.error(e);
       if (disposed) return;
-      setMsg('点での切り抜きに失敗しました。「切り抜かずに使う」をお試しください。', true);
+      setMsg(`点での切り抜きに失敗しました。「切り抜かずに使う」をお試しください。（${errText(e)}）`, true);
     } finally {
       setModelProgress(null);
       bar.hidden = true;
@@ -242,4 +242,10 @@ export function mount(root: HTMLElement, ctx: CutoutCtx): Unmount {
     setModelProgress(null);
     wrap.remove();
   };
+}
+
+/** Short error text shown to the player so phone failures can be reported without a console. */
+function errText(e: unknown): string {
+  const m = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  return m.length > 120 ? `${m.slice(0, 120)}…` : m;
 }
